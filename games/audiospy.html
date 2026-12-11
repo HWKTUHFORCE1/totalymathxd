@@ -1,0 +1,163 @@
+ <!DOCTYPE html>
+<html>
+<body style="background:#000; color:#0f0; font-family:monospace; text-align:center; padding:10px; overflow:hidden;">
+    <h1 style="text-shadow: 0 0 8px #0f0; font-size:1.1em; margin:5px;">AI SIGNAL INTERCEPTOR (V8 - Natural Voice)</h1>
+    
+    <canvas id="visualizer" style="width:100%; height:110px; background:#050505; border:1px solid #111;"></canvas>
+
+    <div style="margin:10px 0;">
+        <button id="start" style="padding:15px 30px; cursor:pointer; background:#111; color:#0f0; border:2px solid #0f0; font-weight:bold; border-radius:5px;">ACTIVATE SYSTEM</button>
+    </div>
+
+    <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
+        <button id="btnHeadphones" style="flex:1; background:#0f0; color:#000; padding:10px; font-size:10px; border:none; cursor:pointer; font-weight:bold;">🎧 HEADPHONES</button>
+        <button id="btnSpeakers" style="flex:1; background:#111; color:#0f0; padding:10px; font-size:10px; border:1px solid #0f0; cursor:pointer;">🔊 SPEAKERS</button>
+        <button id="btnAutoTune" style="flex:1; background:#111; color:#f0f; padding:10px; font-size:10px; border:1px solid #f0f; cursor:pointer;">🧠 AI TRACKER: OFF</button>
+    </div>
+
+    <div style="background:#111; padding:12px; border-radius:10px; margin-bottom:10px; border:1px solid #333;">
+        <label style="font-size:10px; color:#0ff;">VOICE FOCUS (TUNING):</label><br>
+        <input type="range" id="tuning" min="500" max="5000" value="2200" step="10" style="width:85%;">
+        <h2 id="tVal" style="color:#0ff; margin:5px;">2200 Hz</h2>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; background:#0a0a0a; padding:12px; border:1px solid #222; border-radius:8px;">
+        <div>
+            <label style="font-size:9px; color:#888;">PURE RANGE (CLEAN)</label><br>
+            <input type="range" id="range" min="1" max="50" value="1" style="width:90%;">
+            <h3 id="rVal" style="margin:2px;">1x</h3>
+        </div>
+        <div>
+            <label style="font-size:9px; color:#888;">NATURAL CLARITY</label><br>
+            <input type="range" id="clarity" min="0" max="30" value="10" style="width:90%;">
+            <h3 id="cVal" style="margin:2px;">10dB</h3>
+        </div>
+    </div>
+
+    <script>
+        let audioCtx, source, preAmp, tunerFilter, smoothFilter, deMuffleFilter, clarityFilter, speechComp, inverter, autoTuneActive = false;
+        let isHeadphoneMode = true;
+
+        document.getElementById('btnHeadphones').onclick = () => setMode(true);
+        document.getElementById('btnSpeakers').onclick = () => setMode(false);
+        document.getElementById('btnAutoTune').onclick = () => {
+            autoTuneActive = !autoTuneActive;
+            document.getElementById('btnAutoTune').innerText = autoTuneActive ? "🧠 AI TRACKER: ON" : "🧠 AI TRACKER: OFF";
+            document.getElementById('btnAutoTune').style.background = autoTuneActive ? "#f0f" : "#111";
+            document.getElementById('btnAutoTune').style.color = autoTuneActive ? "#000" : "#f0f";
+        };
+
+        function setMode(h) {
+            isHeadphoneMode = h;
+            document.getElementById('btnHeadphones').style.cssText = h ? "background:#0f0; color:#000;" : "background:#111; color:#0f0; border:1px solid #0f0;";
+            document.getElementById('btnSpeakers').style.cssText = !h ? "background:#0f0; color:#000;" : "background:#111; color:#0f0; border:1px solid #0f0;";
+            if(inverter) inverter.gain.setTargetAtTime(h ? 1.0 : -1.0, audioCtx.currentTime, 0.1);
+        }
+
+        document.getElementById('start').onclick = async () => {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: !isHeadphoneMode, noiseSuppression: false, autoGainControl: false }
+            });
+
+            source = audioCtx.createMediaStreamSource(stream);
+            
+            // 1. DE-MUFFLE (Low-End Cleanup)
+            deMuffleFilter = audioCtx.createBiquadFilter();
+            deMuffleFilter.type = "highpass";
+            deMuffleFilter.frequency.value = 350; 
+
+            // 2. TUNER (Voice Core)
+            tunerFilter = audioCtx.createBiquadFilter();
+            tunerFilter.type = "peaking";
+            tunerFilter.frequency.value = 2200;
+            tunerFilter.Q.value = 1.2; // Wider Q for more natural sound
+            tunerFilter.gain.value = 12;
+
+            // 3. ANTI-ROBOT SMOOTHER (Cuts harsh digital tinny-ness)
+            smoothFilter = audioCtx.createBiquadFilter();
+            smoothFilter.type = "lowpass";
+            smoothFilter.frequency.value = 7000; 
+
+            // 4. CLARITY (High-Frequency Presence)
+            clarityFilter = audioCtx.createBiquadFilter();
+            clarityFilter.type = "highshelf";
+            clarityFilter.frequency.value = 3000;
+            clarityFilter.gain.value = 10;
+
+            inverter = audioCtx.createGain();
+            inverter.gain.value = isHeadphoneMode ? 1.0 : -1.0;
+
+            speechComp = audioCtx.createDynamicsCompressor();
+            speechComp.threshold.setValueAtTime(-45, audioCtx.currentTime); // Gentle compression
+            speechComp.ratio.setValueAtTime(8, audioCtx.currentTime);
+
+            preAmp = audioCtx.createGain();
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+
+            // Chain: Source -> DeMuffle -> Tuner -> Smooth -> Clarity -> Inverter -> Comp -> PreAmp -> Out
+            source.connect(deMuffleFilter);
+            deMuffleFilter.connect(tunerFilter);
+            tunerFilter.connect(smoothFilter);
+            smoothFilter.connect(clarityFilter);
+            clarityFilter.connect(inverter);
+            inverter.connect(speechComp);
+            speechComp.connect(preAmp);
+            preAmp.connect(analyser);
+            analyser.connect(audioCtx.destination);
+
+            setInterval(() => { if (audioCtx.state === 'suspended') audioCtx.resume(); }, 1000);
+
+            setInterval(() => {
+                if(!autoTuneActive) return;
+                const data = new Uint8Array(analyser.frequencyBinCount);
+                analyser.getByteFrequencyData(data);
+                let maxVal = 0, targetFreq = 2200;
+                for(let i = 15; i < 110; i++) {
+                    if(data[i] > maxVal) { maxVal = data[i]; targetFreq = i * (audioCtx.sampleRate / analyser.fftSize); }
+                }
+                if(maxVal > 60) {
+                    tunerFilter.frequency.setTargetAtTime(targetFreq, audioCtx.currentTime, 0.6);
+                    document.getElementById('tVal').innerText = Math.round(targetFreq) + " Hz (LOCK)";
+                }
+            }, 150);
+
+            document.getElementById('start').style.display = 'none';
+            draw();
+        };
+
+        document.getElementById('tuning').oninput = (e) => {
+            if(autoTuneActive) return;
+            let val = e.target.value;
+            if(tunerFilter) tunerFilter.frequency.setTargetAtTime(val, audioCtx.currentTime, 0.1);
+            document.getElementById('tVal').innerText = val + " Hz";
+        };
+
+        document.getElementById('range').oninput = (e) => {
+            if(preAmp) preAmp.gain.setTargetAtTime(e.target.value, audioCtx.currentTime, 0.1);
+            document.getElementById('rVal').innerText = e.target.value + "x";
+        };
+
+        document.getElementById('clarity').oninput = (e) => {
+            if(clarityFilter) clarityFilter.gain.setTargetAtTime(e.target.value, audioCtx.currentTime, 0.1);
+            document.getElementById('cVal').innerText = e.target.value + "dB";
+        };
+
+        function draw() {
+            requestAnimationFrame(draw);
+            if(!analyser) return;
+            const canvas = document.getElementById('visualizer'), ctx = canvas.getContext('2d');
+            const data = new Uint8Array(analyser.frequencyBinCount);
+            analyser.getByteFrequencyData(data);
+            ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            for(let i=0; i<data.length; i++) {
+                ctx.fillStyle = autoTuneActive ? `rgb(${data[i]}, ${data[i]/2}, 255)` : `hsl(140, 100%, ${data[i]/3}%)`;
+                ctx.fillRect(i*3.5, canvas.height, 2, -data[i]/1.2);
+            }
+        }
+    </script>
+</body>
+</html>
+
+

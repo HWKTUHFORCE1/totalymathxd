@@ -1,0 +1,81 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>v86 Emulator</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #101014;
+      color: #fff;
+      font-family: Arial, sans-serif;
+    }
+
+    .topbar {
+      height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #1b1b24;
+      border-bottom: 1px solid #343442;
+    }
+
+    .title {
+      font-size: 16px;
+      font-weight: bold;
+    }
+
+    .open-button {
+      background: #4545d6;
+      color: white;
+      text-decoration: none;
+      padding: 9px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+    }
+
+    .open-button:hover {
+      background: #6060ff;
+    }
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: calc(100% - 50px);
+      border: none;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="title">v86 PC Emulator</div>
+    <a
+      class="open-button"
+      href="https://copy.sh/v86/"
+      target="_blank"
+      rel="noopener noreferrer"
+    >Open Emulator ↗</a>
+  </header>
+
+  <iframe
+    src="https://copy.sh/v86/"
+    title="v86 x86 PC Emulator"
+    allow="fullscreen"
+    allowfullscreen
+  ></iframe>
+
+</body>
+</html>
+```

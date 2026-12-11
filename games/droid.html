@@ -1,0 +1,211 @@
+ <!DOCTYPE html>
+<html>
+<head>
+    <title>Android 16 - Landroid Pro</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; background: #000; color: #3ddc84; font-family: 'Courier New', Courier, monospace; overflow: hidden; touch-action: none; }
+        #canvas { display: block; }
+        #hud-pod {
+            position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 15, 15, 0.9); border: 1px solid #333;
+            padding: 10px 30px; border-radius: 40px; display: flex; gap: 20px;
+            font-size: 12px; box-shadow: 0 4px 20px rgba(0,0,0,1); z-index: 100;
+        }
+        .stat { display: flex; flex-direction: column; align-items: center; }
+        .label { font-size: 8px; color: #888; }
+        .val { color: #fff; font-weight: bold; font-size: 15px; }
+        #auto-btn { position: absolute; bottom: 20px; right: 20px; background: rgba(61, 220, 132, 0.1); border: 1px solid #3ddc84; color: #3ddc84; padding: 12px 20px; border-radius: 25px; cursor: pointer; font-weight: bold; z-index: 100; }
+        #auto-btn.active { background: #3ddc84; color: #000; }
+    </style>
+</head>
+<body>
+    <div id="hud-pod">
+        <div class="stat"><span class="label">THR</span><span class="val" id="thr">0</span></div>
+        <div class="stat"><span class="label">VEL</span><span class="val" id="vel">0.00</span></div>
+        <div class="stat"><span class="label">POS</span><span class="val" id="pos">0, 0</span></div>
+        <div class="stat"><span class="label">FLAGS</span><span class="val" id="count">0</span></div>
+    </div>
+    <button id="auto-btn">AUTO ROCKET: OFF</button>
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas'), ctx = canvas.getContext('2d');
+let ship = { 
+    x: 0, y: 0, vx: 0, vy: 0, thrust: 0, angle: -Math.PI/2, 
+    flags: parseInt(localStorage.getItem('l_flags')) || 0, 
+    docked: false, takeoffTimer: 0, landCooldown: 0, lastPlanetId: null 
+};
+let planets = [], stars = [], trail = [], mist = [], keys = {}, autopilot = false;
+let camera = { x: 0, y: 0, zoom: 1 };
+
+const prefixes = ["Alpha", "Beta", "Gamma", "Delta", "Lambda", "Sigma"];
+const suffixes = ["Aquilae", "Centauri", "Orionis", "Cygnus", "Pegasi"];
+
+function init() {
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+    for(let i=0; i<400; i++) stars.push({x: Math.random()*20000-10000, y: Math.random()*20000-10000, s: Math.random()*1.5});
+    spawnPlanets(0, 0);
+    document.getElementById('count').innerText = ship.flags;
+    requestAnimationFrame(update);
+}
+
+function spawnPlanets(x, y) {
+    for(let i=0; i<15; i++) {
+        let px = x + (Math.random()-0.5)*30000, py = y + (Math.random()-0.5)*30000;
+        if (!planets.some(p => Math.hypot(p.x-px, p.y-py) < 3000)) {
+            planets.push({
+                id: Math.random(),
+                x: px, y: py, r: 60+Math.random()*80, 
+                name: prefixes[Math.floor(Math.random()*prefixes.length)] + " " + suffixes[Math.floor(Math.random()*suffixes.length)],
+                c: `hsl(${Math.random()*360}, 50%, 50%)`, flagged: false, landingAngle: 0
+            });
+        }
+    }
+}
+
+window.onkeydown = (e) => { keys[e.code] = true; if(e.code.includes('Key')) autopilot = false; };
+window.onkeyup = (e) => keys[e.code] = false;
+document.getElementById('auto-btn').onclick = (e) => { 
+    autopilot = !autopilot; e.target.classList.toggle('active', autopilot);
+    e.target.innerText = `AUTO ROCKET: ${autopilot ? 'ON' : 'OFF'}`;
+};
+
+function update() {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let tx = 0, ty = 0;
+    
+    if (keys['KeyW'] || keys['ArrowUp']) ty -= 0.25;
+    if (keys['KeyS'] || keys['ArrowDown']) ty += 0.25;
+    if (keys['KeyA'] || keys['ArrowLeft']) tx -= 0.25;
+    if (keys['KeyD'] || keys['ArrowRight']) tx += 0.25;
+
+    if (ship.landCooldown > 0) ship.landCooldown -= 16.6;
+
+    if (ship.docked) {
+        if (tx !== 0 || ty !== 0) {
+            ship.takeoffTimer += 16.6; 
+            ship.thrust = (ship.takeoffTimer / 2000) * 100;
+            if (ship.takeoffTimer >= 2000) {
+                ship.docked = false;
+                ship.takeoffTimer = 0;
+                ship.landCooldown = 1200; // Ignore gravity for longer
+                // FIXED TAKEOFF: Reduced multiplier to prevent flinging
+                ship.vx = tx * 6; ship.vy = ty * 6; 
+            }
+        } else {
+            ship.takeoffTimer = Math.max(0, ship.takeoffTimer - 40);
+            ship.thrust = 0;
+        }
+    } else {
+        if (autopilot) {
+            let t = planets.find(p => !p.flagged) || planets[0];
+            let dx = t.x - ship.x, dy = t.y - ship.y, dist = Math.hypot(dx, dy);
+            tx = (dx/dist) * 0.28; ty = (dy/dist) * 0.28;
+            ship.vx *= 0.98; ship.vy *= 0.98;
+            ship.angle = Math.atan2(ship.vy, ship.vx);
+        } else if (tx !== 0 || ty !== 0) {
+            ship.angle = Math.atan2(ty, tx);
+            ship.thrust += (100 - ship.thrust) * 0.1;
+            if(Math.random() > 0.3) mist.push({x: ship.x, y: ship.y, vx: -tx*4, vy: -ty*4, l: 1.0, s: 5+Math.random()*15});
+        } else { ship.thrust *= 0.9; }
+        
+        ship.vx += tx; ship.vy += ty;
+        ship.vx *= 0.99; ship.vy *= 0.99; // Added slight friction
+        ship.x += ship.vx; ship.y += ship.vy;
+    }
+
+    let vel = Math.hypot(ship.vx, ship.vy);
+    camera.x += (ship.x - camera.x) * 0.1;
+    camera.y += (ship.y - camera.y) * 0.1;
+    let targetZoom = ship.docked ? 0.9 : (1.0 / (1 + vel * 0.02));
+    camera.zoom += (targetZoom - camera.zoom) * 0.05;
+
+    if(vel > 0.5 && !ship.docked) trail.push({x: ship.x, y: ship.y});
+    if(trail.length > 300) trail.shift();
+
+    ctx.save();
+    ctx.translate(canvas.width/2, canvas.height/2);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    stars.forEach(s => {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(s.x + camera.x*0.9, s.y + camera.y*0.9, s.s, s.s);
+    });
+
+    ctx.beginPath(); ctx.strokeStyle = 'rgba(61, 220, 132, 0.4)'; ctx.lineWidth = 2;
+    trail.forEach((t, i) => { if(i===0) ctx.moveTo(t.x, t.y); else ctx.lineTo(t.x, t.y); });
+    ctx.stroke();
+
+    mist.forEach((m, i) => {
+        ctx.fillStyle = `rgba(255, 255, 255, ${m.l * 0.4})`;
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.s * m.l, 0, Math.PI*2); ctx.fill();
+        m.x += m.vx; m.y += m.vy; m.l -= 0.03;
+        if(m.l <= 0) mist.splice(i, 1);
+    });
+
+    planets.forEach(p => {
+        let dx = p.x - ship.x, dy = p.y - ship.y, dist = Math.hypot(dx, dy);
+        
+        if (dist < p.r + 40 && ship.landCooldown <= 0) {
+            let angleToPlanet = Math.atan2(p.y - ship.y, p.x - ship.x);
+            let shipBottom = ship.angle + Math.PI;
+            let diff = Math.abs((shipBottom % (Math.PI*2)) - (angleToPlanet % (Math.PI*2)));
+            
+            if (diff < 0.8 || diff > 5.5) {
+                if (!ship.docked) {
+                    ship.docked = true; ship.vx = 0; ship.vy = 0;
+                    ship.lastPlanetId = p.id;
+                    if (!p.flagged) {
+                        p.flagged = true; p.landingAngle = Math.atan2(ship.y - p.y, ship.x - p.x);
+                        ship.flags++; localStorage.setItem('l_flags', ship.flags);
+                        document.getElementById('count').innerText = ship.flags;
+                    }
+                }
+            } else if (!ship.docked) {
+                let ang = Math.atan2(ship.y - p.y, ship.x - p.x);
+                ship.vx = Math.cos(ang) * (vel + 1.5); ship.vy = Math.sin(ang) * (vel + 1.5);
+            }
+        }
+        
+        if (ship.docked && ship.lastPlanetId === p.id) {
+            let ang = Math.atan2(ship.y - p.y, ship.x - p.x);
+            ship.x = p.x + Math.cos(ang) * (p.r + 20); ship.y = p.y + Math.sin(ang) * (p.r + 20);
+        }
+
+        ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = "14px monospace"; ctx.textAlign = "center";
+        ctx.fillText(p.name, p.x, p.y + p.r + 25);
+        if (p.flagged) {
+            ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.landingAngle);
+            ctx.fillStyle = "#fff"; ctx.fillRect(p.r, -1, 35, 3);
+            ctx.fillStyle = "#ffeb3b"; ctx.beginPath(); ctx.moveTo(p.r+35, -1); ctx.lineTo(p.r+15, -12); ctx.lineTo(p.r+15, 10); ctx.fill();
+            ctx.restore();
+        }
+    });
+
+    ctx.save(); ctx.translate(ship.x, ship.y); ctx.rotate(ship.angle + Math.PI/2);
+    ctx.fillStyle = "#3ddc84"; ctx.beginPath(); ctx.arc(0, 0, 22, Math.PI, 0); ctx.fill();
+    ctx.strokeStyle = "#3ddc84"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-10,-15); ctx.lineTo(-18,-25); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(10,-15); ctx.lineTo(18,-25); ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    if (ship.docked && ship.takeoffTimer > 0) {
+        ctx.fillStyle = "#333"; ctx.fillRect(canvas.width/2 - 30, canvas.height/2 - 60, 60, 6);
+        ctx.fillStyle = "#3ddc84"; ctx.fillRect(canvas.width/2 - 30, canvas.height/2 - 60, (ship.takeoffTimer/2000) * 60, 6);
+    }
+
+    if(Math.abs(ship.x - camera.x) < 50) spawnPlanets(ship.x, ship.y);
+    document.getElementById('thr').innerText = Math.round(ship.thrust);
+    document.getElementById('vel').innerText = vel.toFixed(2);
+    document.getElementById('pos').innerText = `${Math.round(ship.x/100)}, ${Math.round(ship.y/100)}`;
+    requestAnimationFrame(update);
+}
+init();
+</script>
+</body>
+</html>
